@@ -1,0 +1,246 @@
+"""
+Django settings for OpenEASD project.
+
+OpenEASD - Automated External Attack Surface Detection
+Company: Cybersecify | Author: Rathnakara G N
+"""
+
+from datetime import timedelta
+from pathlib import Path
+from decouple import config
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+SECRET_KEY = config("SECRET_KEY", default="django-insecure-change-me-in-production")
+
+DEBUG = config("DEBUG", default=False, cast=bool)
+
+ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1").split(",")
+
+# Allow Vite dev server to make CSRF-protected POST requests in development
+CSRF_TRUSTED_ORIGINS = config(
+    "CSRF_TRUSTED_ORIGINS",
+    default="http://localhost:5173,http://127.0.0.1:5173",
+).split(",")
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    # Third party
+    "django_q",
+    # Local apps
+    "apps.core.dashboard",
+    "apps.core.assets",
+    "apps.core.web_assets",
+    "apps.core.service_detection",
+    "apps.core.findings",
+    "apps.core.scans",
+    "apps.core.domains",
+    "apps.core.workflows",
+    "apps.core.scheduler",
+    "apps.core.notifications",
+    "apps.core.insights",
+    "apps.core.reports",
+    "ninja_jwt",
+    "ninja_jwt.token_blacklist",
+    "apps.domain_security",
+    "apps.subfinder",
+    "apps.amass",
+    "apps.dnsx",
+    "apps.naabu",
+    # Web tools — disabled for non-web focus (re-enable for full scan)
+    "apps.httpx",
+    "apps.nmap",
+    "apps.tls_checker",
+    "apps.ssh_checker",
+    "apps.nuclei",
+    "apps.nuclei_network",
+    "apps.web_checker",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "openeasd.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates", BASE_DIR / "frontend" / "dist"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.debug",
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "openeasd.wsgi.application"
+ASGI_APPLICATION = "openeasd.asgi.application"
+
+# Database
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / config("DB_NAME", default="data/openeasd.db"),
+    }
+}
+
+# Password validation
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "Asia/Kolkata"
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [
+    BASE_DIR / "frontend" / "dist",
+]
+STORAGES = {
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
+MEDIA_URL = "media/"
+MEDIA_ROOT = BASE_DIR / "data" / "media"
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Scan schedule (24h clock, uses TIME_ZONE above)
+SCAN_DAILY_HOUR = config("SCAN_DAILY_HOUR", default=2, cast=int)
+SCAN_DAILY_MINUTE = config("SCAN_DAILY_MINUTE", default=0, cast=int)
+
+# Set to False on extra gunicorn workers so only one process runs the scheduler
+SCHEDULER_ENABLED = config("SCHEDULER_ENABLED", default=True, cast=bool)
+
+# OpenEASD Configuration
+OPENEASD_CONFIG_DIR = BASE_DIR / "config"
+OPENEASD_DATA_DIR = BASE_DIR / "data"
+OPENEASD_LOGS_DIR = BASE_DIR / "logs"
+
+# Ensure required directories exist at startup
+for _dir in [OPENEASD_DATA_DIR, OPENEASD_LOGS_DIR]:
+    _dir.mkdir(parents=True, exist_ok=True)
+
+# Django-Q2 task queue — ORM broker uses the existing Django DB (SQLite)
+Q_CLUSTER = {
+    "name": "openeasd",
+    "workers": 1,       # SQLite is single-writer; >1 workers causes race conditions on task pickup
+    "orm": "default",   # uses Django DB — no Redis needed
+    "timeout": 3600,    # 1 hour — accommodates long full scans
+    "retry": 7200,      # must be > timeout; effectively disables retries for our use case
+    "catch_up": False,  # skip missed tasks on worker restart
+}
+
+# Scanner timeouts (seconds) — override in .env if needed
+SCANNER_DNS_TIMEOUT = config("SCANNER_DNS_TIMEOUT", default=5, cast=int)
+SCANNER_HTTP_TIMEOUT = config("SCANNER_HTTP_TIMEOUT", default=10, cast=int)
+
+# Alert channels — set either or both in .env to enable
+SLACK_WEBHOOK_URL = config("SLACK_WEBHOOK_URL", default="")
+MS_TEAMS_WEBHOOK_URL = config("MS_TEAMS_WEBHOOK_URL", default="")
+
+# Minimum severity to trigger an alert: critical / high / medium / low
+ALERT_SEVERITY_THRESHOLD = config("ALERT_SEVERITY_THRESHOLD", default="high")
+
+# Tool paths — defaults resolve via PATH so the same setting works for:
+#   - Container deploys (tools in /usr/local/bin, per Dockerfile)
+#   - Local dev with pdtm (~/.pdtm/go/bin is added to PATH by pdtm install)
+#   - Local dev with system-installed tools (apt/brew/go install — anywhere on PATH)
+# Override individually via env (TOOL_SUBFINDER=/full/path) when PATH won't do.
+TOOL_SUBFINDER = config("TOOL_SUBFINDER", default="subfinder")
+TOOL_DNSX = config("TOOL_DNSX", default="dnsx")
+TOOL_NAABU = config("TOOL_NAABU", default="naabu")
+TOOL_HTTPX = config("TOOL_HTTPX", default="httpx")
+TOOL_NMAP = config("TOOL_NMAP", default="nmap")
+TOOL_NUCLEI = config("TOOL_NUCLEI", default="nuclei")
+TOOL_AMASS = config("TOOL_AMASS", default="amass")
+
+# Logging
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "verbose": {
+            "format": "{asctime} {levelname} {name} {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "verbose",
+        },
+        "file": {
+            "class": "logging.FileHandler",
+            "filename": BASE_DIR / "logs" / "openeasd.log",
+            "formatter": "verbose",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": "INFO",
+    },
+    "loggers": {
+        "apps": {
+            "handlers": ["console", "file"],
+            "level": "DEBUG" if DEBUG else "INFO",
+            "propagate": False,
+        },
+        "src": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}
+
+# Caches
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}
+
+
+# Auth
+LOGIN_URL = "/login/"
+LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "/login/"
+
+# ninja-jwt token configuration
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ALGORITHM": "HS256",
+    "SIGNING_KEY": SECRET_KEY,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+    "ROTATE_REFRESH_TOKENS": False,
+    "BLACKLIST_AFTER_ROTATION": False,
+    "UPDATE_LAST_LOGIN": False,
+}
